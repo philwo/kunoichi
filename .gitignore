@@ -13,6 +13,9 @@ out/
 ### Mac OS ###
 .DS_Store
 
+### Claude Code ###
+CLAUDE.local.md
+
 ### Bazel ###
 bazel-bin
 bazel-kunoichi

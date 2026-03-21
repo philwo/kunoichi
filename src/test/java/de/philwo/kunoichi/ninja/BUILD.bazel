@@ -1,4 +1,5 @@
 load("@contrib_rules_jvm//java:defs.bzl", "java_junit5_test")
+load("@rules_java//java:defs.bzl", "java_library")
 
 java_library(
     name = "ninja",
