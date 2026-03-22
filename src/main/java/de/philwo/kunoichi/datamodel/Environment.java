@@ -63,9 +63,7 @@ public final class Environment {
     if (computedVars.containsKey(key)) {
       throw new IllegalArgumentException("Duplicate variable: ${" + key + "}");
     }
-    if (vars.put(key, value) != null) {
-      throw new IllegalArgumentException("Duplicate variable: ${" + key + "}");
-    }
+    vars.put(key, value);
   }
 
   public void put(String key, Supplier<String> value) {
@@ -77,7 +75,12 @@ public final class Environment {
     }
   }
 
+  /**
+   * Evaluates the value immediately against the current environment and stores the result. This
+   * matches the Ninja spec: "The value on the right side of an = sign is evaluated immediately."
+   */
   public void add(Entry<String, FormatString> entry) {
-    put(entry.getKey(), entry.getValue());
+    String evaluated = evaluate(entry.getValue());
+    put(entry.getKey(), FormatString.ofText(evaluated));
   }
 }

@@ -62,6 +62,11 @@ class NinjaFileLexer implements AutoCloseable {
 
   private final BufferedReader reader;
 
+  /** Pushback buffer (LIFO) for characters that have been read but need to be re-consumed. */
+  private final int[] unreadBuf = new int[2];
+
+  private int unreadCount = 0;
+
   NinjaFileLexer(Path filePath) throws IOException {
     Charset cs = Charset.forName("UTF-8");
     CharsetDecoder decoder =
@@ -85,21 +90,47 @@ class NinjaFileLexer implements AutoCloseable {
     return peek() == ' ';
   }
 
+  /**
+   * Reads a single raw character from the stream, normalizing CRLF to LF.
+   *
+   * <p>This is the lowest-level read method. It handles the pushback buffer and CRLF normalization
+   * but does NOT skip comments.
+   */
+  private int readRaw() throws IOException {
+    if (unreadCount > 0) {
+      return unreadBuf[--unreadCount];
+    }
+    int c = reader.read();
+    if (c == '\r') {
+      int next = reader.read();
+      if (next != '\n' && next != -1) {
+        unreadBuf[unreadCount++] = next;
+      }
+      return '\n';
+    }
+    return c;
+  }
+
+  /** Pushes a character back so it will be returned by the next call to {@link #readRaw()}. */
+  private void unread(int c) {
+    unreadBuf[unreadCount++] = c;
+  }
+
   /** Reads a single character from the stream, transparently skipping over comments. */
   int read() throws IOException {
-    int c = reader.read();
+    int c = readRaw();
     if (c == '#') {
-      reader.readLine();
+      do {
+        c = readRaw();
+      } while (c != '\n' && c != -1);
       return read();
-    } else {
-      return c;
     }
+    return c;
   }
 
   private int peek() throws IOException {
-    reader.mark(1);
     int c = read();
-    reader.reset();
+    unread(c);
     return c;
   }
 
@@ -107,19 +138,18 @@ class NinjaFileLexer implements AutoCloseable {
   private void skipWhitespace() throws NinjaParserException {
     try {
       do {
-        reader.mark(2);
         int c = read();
         if (c == ' ') {
           // Skip whitespace.
         } else if (c == '$') {
-          // Skip over $-escaped newlines.
-          c = read();
-          if (c != '\n') {
-            reader.reset();
+          int next = read();
+          if (next != '\n') {
+            unread(next);
+            unread(c);
             break;
           }
         } else {
-          reader.reset();
+          unread(c);
           break;
         }
       } while (true);
@@ -141,12 +171,12 @@ class NinjaFileLexer implements AutoCloseable {
             case '=' -> EQUALS_TOKEN;
             case ':' -> COLON_TOKEN;
             case '|' -> {
-              reader.mark(1);
-              yield switch (read()) {
+              int next = read();
+              yield switch (next) {
                 case '|' -> DOUBLE_PIPE_TOKEN;
                 case '@' -> PIPE_AT_TOKEN;
                 default -> {
-                  reader.reset();
+                  unread(next);
                   yield PIPE_TOKEN;
                 }
               };
@@ -193,13 +223,12 @@ class NinjaFileLexer implements AutoCloseable {
     }
     try {
       do {
-        reader.mark(1);
         c = read();
         if (c == -1) {
           break;
         }
         if (!validVariableNameChar((char) c)) {
-          reader.reset();
+          unread(c);
           break;
         }
         sb.append((char) c);
@@ -231,14 +260,13 @@ class NinjaFileLexer implements AutoCloseable {
     FormatStringBuilder sb = FormatString.builder();
 
     try {
-      reader.mark(1);
       int c = read();
       readLoop:
       while (c != -1) {
         switch (c) {
           case ' ', ':', '|', '\n' -> {
             if (isPath || c == '\n') {
-              reader.reset();
+              unread(c);
               break readLoop;
             }
             sb.addText((char) c);
@@ -246,8 +274,8 @@ class NinjaFileLexer implements AutoCloseable {
           case '$' -> {
             c = read();
             switch (c) {
-              case -1 -> throw new NinjaParserException(
-                  "Unexpected end of file while parsing $-escape");
+              case -1 ->
+                  throw new NinjaParserException("Unexpected end of file while parsing $-escape");
               case '$', ' ', ':' -> sb.addText((char) c);
               case '\n' -> skipWhitespace();
               case '{' -> {
@@ -267,17 +295,15 @@ class NinjaFileLexer implements AutoCloseable {
                 StringBuilder varName = new StringBuilder();
                 do {
                   varName.append((char) c);
-                  reader.mark(1);
                   c = read();
                 } while (c != -1 && validSimpleVariableNameChar((char) c));
-                reader.reset();
+                unread(c);
                 sb.addVariable(varName.toString());
               }
             }
           }
           default -> sb.addText((char) c);
         }
-        reader.mark(1);
         c = read();
       }
       if (isPath) {

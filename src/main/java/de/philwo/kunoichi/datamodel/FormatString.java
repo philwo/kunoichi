@@ -25,6 +25,11 @@ public record FormatString(List<Chunk> chunks) {
     if (text.contains("$")) {
       throw new IllegalArgumentException("Text must not contain '$' characters: " + text);
     }
+    return ofText(text);
+  }
+
+  /** Creates a FormatString containing a single TEXT chunk with the given value. */
+  public static FormatString ofText(String text) {
     return new FormatString(List.of(new Chunk(Chunk.Kind.TEXT, text)));
   }
 

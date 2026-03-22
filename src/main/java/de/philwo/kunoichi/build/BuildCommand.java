@@ -31,6 +31,8 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -116,6 +118,7 @@ public class BuildCommand implements Callable<Integer> {
   private void execute(ActionGraph buildGraph) throws ExecutionException, InterruptedException {
     Instant start = Instant.now();
     System.err.println("Executing...");
+    ExecutorService executor = Executors.newFixedThreadPool(jobs);
     try {
       HashMap<Action, CompletableFuture<Void>> futures = new HashMap<>();
       HashSet<Action> temporaryMarks = new HashSet<>();
@@ -124,10 +127,11 @@ public class BuildCommand implements Callable<Integer> {
               targetsToBuild.stream()
                   .map(buildGraph::getGeneratingAction)
                   .peek(Preconditions::checkNotNull)
-                  .map(target -> visitAsync(target, buildGraph, futures, temporaryMarks))
+                  .map(target -> visitAsync(target, buildGraph, futures, temporaryMarks, executor))
                   .toArray(CompletableFuture[]::new));
       result.get();
     } finally {
+      executor.shutdown();
       long timeElapsed = Duration.between(start, Instant.now()).toMillis();
       System.err.println("Execution took " + timeElapsed + "ms.");
     }
@@ -137,7 +141,8 @@ public class BuildCommand implements Callable<Integer> {
       Action action,
       ActionGraph actionGraph,
       HashMap<Action, CompletableFuture<Void>> futures,
-      HashSet<Action> temporaryMarks) {
+      HashSet<Action> temporaryMarks,
+      ExecutorService executor) {
     CompletableFuture<Void> future = futures.get(action);
     if (future != null) {
       return future;
@@ -150,9 +155,9 @@ public class BuildCommand implements Callable<Integer> {
                 actionGraph.getDependencies(action).stream()
                     .map(
                         predecessor ->
-                            visitAsync(predecessor, actionGraph, futures, temporaryMarks))
+                            visitAsync(predecessor, actionGraph, futures, temporaryMarks, executor))
                     .toArray(CompletableFuture[]::new))
-            .thenRunAsync(() -> spawnStrategy.spawn(action));
+            .thenRunAsync(() -> spawnStrategy.spawn(action), executor);
     temporaryMarks.remove(action);
     futures.put(action, future);
     return future;

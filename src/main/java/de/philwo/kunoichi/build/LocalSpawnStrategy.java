@@ -15,6 +15,7 @@
 package de.philwo.kunoichi.build;
 
 import de.philwo.kunoichi.datamodel.Action;
+import de.philwo.kunoichi.datamodel.Rule;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,6 +31,9 @@ public class LocalSpawnStrategy {
   public void spawn(Action action) {
     String command = action.command();
     System.err.println("[" + action.mnemonic() + "]: " + command);
+    if (action.rule() == Rule.PHONY_RULE) {
+      return;
+    }
     ensureFilesExist(action.inputs(), "Input file missing");
     ensureOutputDirectoriesExist(action);
     try {
@@ -61,7 +65,7 @@ public class LocalSpawnStrategy {
       throw new CommandFailedException("Interrupted during command execution", e);
     }
     if (exitCode != 0) {
-      throw new CommandFailedException("Command failed with exit code" + exitCode);
+      throw new CommandFailedException("Command failed with exit code " + exitCode);
     }
   }
 

@@ -38,13 +38,23 @@ class EnvironmentTest {
   //  }
 
   @Test
-  void testExceptionOnDuplicateVariable() throws IOException {
+  void testVariableReassignment() throws IOException {
+    // Regression test: Environment.put() used to throw IllegalArgumentException on
+    // reassignment, but Ninja explicitly allows variable reassignment at file scope.
     Environment env = new Environment();
     env.put("foo", FormatString.fromPlainText("bar"));
+    env.put("foo", FormatString.fromPlainText("baz"));
+    assertEquals("baz", env.get("foo"));
+  }
+
+  @Test
+  void testComputedVarCannotBeOverwrittenByFormatString() throws IOException {
+    Environment env = new Environment();
+    env.put("foo", () -> "computed");
     Exception e =
         assertThrows(
             IllegalArgumentException.class,
-            () -> env.put("foo", FormatString.fromPlainText("baz")));
+            () -> env.put("foo", FormatString.fromPlainText("bar")));
     assertTrue(e.getMessage().contains("Duplicate variable"));
   }
 

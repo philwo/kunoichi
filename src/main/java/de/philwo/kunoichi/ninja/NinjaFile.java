@@ -26,8 +26,10 @@ import de.philwo.kunoichi.ninja.NinjaToken.Type;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.stream.Stream;
 
 public final class NinjaFile {
@@ -38,9 +40,11 @@ public final class NinjaFile {
   final DefaultTargets defaultTargets;
   final Pools pools;
   final ArrayList<Action> actions;
+  final Set<Path> activeIncludes;
 
   public static NinjaFile parse(Path filePath) throws IOException {
     NinjaFile ninjaFile = new NinjaFile(filePath);
+    ninjaFile.activeIncludes.add(filePath.normalize());
     ninjaFile.rules().add(PHONY_RULE);
     try (NinjaFileParser parser = ninjaFile.new NinjaFileParser(filePath)) {
       parser.parse();
@@ -55,6 +59,7 @@ public final class NinjaFile {
     this.defaultTargets = new DefaultTargets();
     this.pools = new Pools();
     this.actions = new ArrayList<>();
+    this.activeIncludes = new HashSet<>();
   }
 
   private NinjaFile(Path filePath, NinjaFile parent) {
@@ -64,6 +69,7 @@ public final class NinjaFile {
     this.defaultTargets = parent.defaultTargets;
     this.pools = parent.pools;
     this.actions = parent.actions;
+    this.activeIncludes = parent.activeIncludes;
   }
 
   public Environment env() {
@@ -135,9 +141,14 @@ public final class NinjaFile {
 
     private void parseInclude(NinjaFile ninjaFile) throws IOException {
       String filename = lexer.readPath().evaluate(ninjaFile.env());
-      try (NinjaFileParser parser =
-          ninjaFile.new NinjaFileParser(filePath.resolveSibling(filename))) {
+      Path resolvedPath = filePath.resolveSibling(filename).normalize();
+      if (!ninjaFile.activeIncludes.add(resolvedPath)) {
+        throw new NinjaParserException("Circular include detected: " + resolvedPath);
+      }
+      try (NinjaFileParser parser = ninjaFile.new NinjaFileParser(resolvedPath)) {
         parser.parse();
+      } finally {
+        ninjaFile.activeIncludes.remove(resolvedPath);
       }
     }
 

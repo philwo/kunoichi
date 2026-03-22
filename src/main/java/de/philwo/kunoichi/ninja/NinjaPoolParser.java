@@ -37,8 +37,8 @@ class NinjaPoolParser {
     }
 
     NinjaToken token = lexer.readToken();
-    if (token.type() != Type.NEWLINE) {
-      throw new NinjaParserException("Expected newline after rule name, got: " + token.type());
+    if (token.type() != Type.EOF && token.type() != Type.NEWLINE) {
+      throw new NinjaParserException("Expected newline after pool name, got: " + token.type());
     }
 
     Integer depth = null;

@@ -15,9 +15,11 @@
 package de.philwo.kunoichi.ninja;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import de.philwo.kunoichi.datamodel.Action;
 import de.philwo.kunoichi.datamodel.Environment;
+import de.philwo.kunoichi.datamodel.Rule;
 import de.philwo.kunoichi.datamodel.Rules;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -57,10 +59,10 @@ public class NinjaFileParserTest {
     Files.writeString(
         tempDir.resolve("build.ninja"),
         """
-                    rule cc
-                      command = clang -c $in -o $out
-                      description = CC $out
-                    """);
+        rule cc
+          command = clang -c $in -o $out
+          description = CC $out
+        """);
     NinjaFile ninjaFile = NinjaFile.parse(tempDir.resolve("build.ninja"));
     assertEquals("clang -c ${in} -o ${out}", ninjaFile.rules().get("cc").command().toString());
     assertEquals("CC ${out}", ninjaFile.rules().get("cc").description().toString());
@@ -71,11 +73,11 @@ public class NinjaFileParserTest {
     Files.writeString(
         tempDir.resolve("build.ninja"),
         """
-                    rule cc
-                      command = clang -c $in -o $out
-                      description = CC $out
-                    build foo.o: cc foo.c
-                    """);
+        rule cc
+          command = clang -c $in -o $out
+          description = CC $out
+        build foo.o: cc foo.c
+        """);
     NinjaFile ninjaFile = NinjaFile.parse(tempDir.resolve("build.ninja"));
     Action buildFooO = ninjaFile.actions().get(0);
     assertEquals("cc", buildFooO.mnemonic());
@@ -88,12 +90,12 @@ public class NinjaFileParserTest {
     Files.writeString(
         tempDir.resolve("build.ninja"),
         """
-                    rule cc
-                      command = clang -c $in -o $out
-                      description = CC $out
-                    build foo.o: cc foo.c
-                    default foo.o
-                    """);
+        rule cc
+          command = clang -c $in -o $out
+          description = CC $out
+        build foo.o: cc foo.c
+        default foo.o
+        """);
     NinjaFile ninjaFile = NinjaFile.parse(tempDir.resolve("build.ninja"));
     assertEquals(1, ninjaFile.defaultTargets().items().size());
     assertEquals(List.of(Path.of("foo.o")), ninjaFile.defaultTargets().items().stream().toList());
@@ -104,10 +106,10 @@ public class NinjaFileParserTest {
     Files.writeString(
         tempDir.resolve("build.ninja"),
         """
-                    cc = clang
-                    cflags = -O3 -funroll-loops
-                    cxxflags = $cflags -std=c++11
-                    """);
+        cc = clang
+        cflags = -O3 -funroll-loops
+        cxxflags = $cflags -std=c++11
+        """);
     NinjaFile ninjaFile = NinjaFile.parse(tempDir.resolve("build.ninja"));
     assertEquals("clang", ninjaFile.env().get("cc").toString());
     assertEquals("-O3 -funroll-loops", ninjaFile.env().get("cflags").toString());
@@ -208,5 +210,52 @@ public class NinjaFileParserTest {
     assertEquals(
         List.of(Path.of("foobar"), Path.of("foobar_turbo"), Path.of("baz")),
         ninjaFile.defaultTargets().items());
+  }
+
+  @Test
+  void testVariableReassignment() throws IOException {
+    // Regression test: variable reassignment at file scope used to crash with
+    // IllegalArgumentException: Duplicate variable.
+    Files.writeString(
+        tempDir.resolve("build.ninja"),
+        """
+        cflags = -O2
+        cflags = $cflags -DDEBUG
+        rule cc
+          command = gcc $cflags -c $in -o $out
+        build foo.o: cc foo.c
+        """);
+    NinjaFile ninjaFile = NinjaFile.parse(tempDir.resolve("build.ninja"));
+    Action target = ninjaFile.actions().get(0);
+    assertEquals("gcc -O2 -DDEBUG -c foo.c -o foo.o", target.command());
+  }
+
+  @Test
+  void testCircularInclude() throws IOException {
+    // Regression test: circular includes used to cause StackOverflowError instead of
+    // a clean error message.
+    Files.writeString(tempDir.resolve("a.ninja"), "include b.ninja\n");
+    Files.writeString(tempDir.resolve("b.ninja"), "include a.ninja\n");
+    Files.writeString(tempDir.resolve("build.ninja"), "include a.ninja\n");
+    assertThrows(NinjaParserException.class, () -> NinjaFile.parse(tempDir.resolve("build.ninja")));
+  }
+
+  @Test
+  void testPhonyTarget() throws IOException {
+    // Regression test: phony targets caused "Command did not produce expected output"
+    // because LocalSpawnStrategy checked output existence for phony actions.
+    Files.writeString(
+        tempDir.resolve("build.ninja"),
+        """
+        rule cp
+          command = cp $in $out
+        build out.txt: cp in.txt
+        build all: phony out.txt
+        default all
+        """);
+    NinjaFile ninjaFile = NinjaFile.parse(tempDir.resolve("build.ninja"));
+    Action phonyAction = ninjaFile.actions().get(1);
+    assertEquals(Rule.PHONY_RULE, phonyAction.rule());
+    assertEquals("phony", phonyAction.mnemonic());
   }
 }

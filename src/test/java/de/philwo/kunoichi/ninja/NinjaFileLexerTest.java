@@ -15,8 +15,10 @@
 package de.philwo.kunoichi.ninja;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.philwo.kunoichi.datamodel.Environment;
 import de.philwo.kunoichi.datamodel.FormatString;
 import de.philwo.kunoichi.datamodel.FormatString.Chunk.Kind;
 import de.philwo.kunoichi.ninja.NinjaToken.Type;
@@ -28,10 +30,11 @@ public class NinjaFileLexerTest {
   @Test
   void readRuleToken() throws IOException {
     NinjaFileLexer lexer =
-        new NinjaFileLexer("""
-          rule echo
-            command = echo
-          """);
+        new NinjaFileLexer(
+            """
+            rule echo
+              command = echo
+            """);
     assertEquals(Type.RULE, lexer.readToken().type());
     assertEquals(Type.VARIABLE_NAME, lexer.readToken().type());
     assertEquals(Type.NEWLINE, lexer.readToken().type());
@@ -48,8 +51,8 @@ public class NinjaFileLexerTest {
     NinjaFileLexer lexer =
         new NinjaFileLexer(
             """
-          build out1 | out2: input1 | input2 || input3 |@ validation1
-          """);
+            build out1 | out2: input1 | input2 || input3 |@ validation1
+            """);
     assertEquals(Type.BUILD, lexer.readToken().type());
     assertEquals(Type.VARIABLE_NAME, lexer.readToken().type());
     assertEquals(Type.PIPE, lexer.readToken().type());
@@ -71,14 +74,14 @@ public class NinjaFileLexerTest {
     NinjaFileLexer lexer =
         new NinjaFileLexer(
             """
-          default foo
+            default foo
 
-          pool link_pool
-            depth = 1
+            pool link_pool
+              depth = 1
 
-          include foo
-          subninja bar
-          """);
+            include foo
+            subninja bar
+            """);
     assertEquals(Type.DEFAULT, lexer.readToken().type());
     assertEquals(Type.VARIABLE_NAME, lexer.readToken().type());
     assertEquals(Type.NEWLINE, lexer.readToken().type());
@@ -104,10 +107,11 @@ public class NinjaFileLexerTest {
   @Test
   void skipDollarEscapedNewline() throws IOException {
     NinjaFileLexer lexer =
-        new NinjaFileLexer("""
-          default target1$
-            target2
-          """);
+        new NinjaFileLexer(
+            """
+            default target1$
+              target2
+            """);
     assertEquals(Type.DEFAULT, lexer.readToken().type());
     assertEquals(Type.VARIABLE_NAME, lexer.readToken().type());
     assertEquals(Type.VARIABLE_NAME, lexer.readToken().type());
@@ -118,9 +122,10 @@ public class NinjaFileLexerTest {
   @Test
   void catchesInvalidVariableName() throws IOException {
     NinjaFileLexer lexer =
-        new NinjaFileLexer("""
-                rule !invalid
-                """);
+        new NinjaFileLexer(
+            """
+            rule !invalid
+            """);
     assertEquals(Type.RULE, lexer.readToken().type());
     NinjaParserException e = Assertions.assertThrows(NinjaParserException.class, lexer::readToken);
     assertEquals("Invalid character while parsing token: !", e.getMessage());
@@ -138,12 +143,12 @@ public class NinjaFileLexerTest {
     NinjaFileLexer lexer =
         new NinjaFileLexer(
             """
-                # comment
-                rule echo
-                # comment
-                build out: input
-                # comment
-                """);
+            # comment
+            rule echo
+            # comment
+            build out: input
+            # comment
+            """);
     assertEquals(Type.RULE, lexer.readToken().type());
     assertEquals(Type.VARIABLE_NAME, lexer.readToken().type());
     assertEquals(Type.NEWLINE, lexer.readToken().type());
@@ -284,6 +289,45 @@ public class NinjaFileLexerTest {
     assertEquals(Kind.TEXT, str.chunks().get(2).kind());
     assertEquals("${foo}${bar}in2", str.toString());
 
+    assertEquals(Type.EOF, lexer.readToken().type());
+  }
+
+  @Test
+  void longCommentDoesNotCrashPeek() throws IOException {
+    // Regression test: peek() used reader.mark(1) which was invalidated by long comments
+    // consumed via reader.readLine() inside read(), causing IOException: Mark invalid.
+    String longComment = "# " + "x".repeat(100000);
+    NinjaFileLexer lexer = new NinjaFileLexer(longComment + "\nrule foo\n");
+    assertFalse(lexer.nextLineIsIndented());
+    assertEquals(Type.RULE, lexer.readToken().type());
+    NinjaToken token = lexer.readToken();
+    assertEquals(Type.VARIABLE_NAME, token.type());
+    assertEquals("foo", token.text());
+  }
+
+  @Test
+  void crlfLineContinuation() throws IOException {
+    // Regression test: $\r\n was not handled as a line continuation, causing
+    // "Invalid dollar escape: $\r" because only $\n was recognized.
+    NinjaFileLexer lexer = new NinjaFileLexer("foo$\r\n  bar");
+    FormatString result = lexer.readVarValue();
+    assertEquals("foobar", result.evaluate(Environment.EMPTY));
+  }
+
+  @Test
+  void crlfNewlines() throws IOException {
+    // Regression test: CRLF line endings should be treated identically to LF.
+    NinjaFileLexer lexer = new NinjaFileLexer("rule foo\r\nbuild bar\r\n");
+    assertEquals(Type.RULE, lexer.readToken().type());
+    NinjaToken token = lexer.readToken();
+    assertEquals(Type.VARIABLE_NAME, token.type());
+    assertEquals("foo", token.text());
+    assertEquals(Type.NEWLINE, lexer.readToken().type());
+    assertEquals(Type.BUILD, lexer.readToken().type());
+    token = lexer.readToken();
+    assertEquals(Type.VARIABLE_NAME, token.type());
+    assertEquals("bar", token.text());
+    assertEquals(Type.NEWLINE, lexer.readToken().type());
     assertEquals(Type.EOF, lexer.readToken().type());
   }
 }
