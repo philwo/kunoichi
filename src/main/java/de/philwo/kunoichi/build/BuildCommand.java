@@ -52,6 +52,11 @@ public class BuildCommand implements Callable<Integer> {
   private int jobs = Runtime.getRuntime().availableProcessors();
 
   @Option(
+      names = {"-C"},
+      description = "change to DIR before doing anything else")
+  private Path workDir;
+
+  @Option(
       names = {"-f"},
       description = "specify input build file [default: build.ninja]")
   private Path buildFile = Path.of("build.ninja");
@@ -74,11 +79,18 @@ public class BuildCommand implements Callable<Integer> {
   @Override
   public Integer call() throws Exception {
     spawnStrategy.setVerbose(verbose);
-    NinjaFile ninjaFile = load();
+    Path resolvedWorkDir = workDir != null ? workDir.toAbsolutePath() : null;
+    if (resolvedWorkDir != null) {
+      System.err.println("ninja: Entering directory `" + workDir + "'");
+      spawnStrategy.setWorkDir(resolvedWorkDir);
+    }
+    Path resolvedBuildFile =
+        resolvedWorkDir != null ? resolvedWorkDir.resolve(buildFile) : buildFile;
+    NinjaFile ninjaFile = load(resolvedBuildFile);
     if (targetsToBuild == null || targetsToBuild.isEmpty()) {
       targetsToBuild = ninjaFile.defaultTargets().items();
     }
-    ActionGraph actionGraph = analyze(ninjaFile);
+    ActionGraph actionGraph = analyze(ninjaFile, resolvedWorkDir);
     if (targetsToBuild.isEmpty()) {
       targetsToBuild = actionGraph.getImplicitDefaultOutputs();
     }
@@ -88,18 +100,18 @@ public class BuildCommand implements Callable<Integer> {
     return 0;
   }
 
-  private NinjaFile load() throws IOException {
+  private NinjaFile load(Path resolvedBuildFile) throws IOException {
     Instant start = Instant.now();
     System.err.println("Loading...");
     try {
-      return NinjaFile.parse(buildFile);
+      return NinjaFile.parse(resolvedBuildFile);
     } finally {
       long timeElapsed = Duration.between(start, Instant.now()).toMillis();
       System.err.println("Parsing took " + timeElapsed + "ms.");
     }
   }
 
-  private ActionGraph analyze(NinjaFile ninjaFile) {
+  private ActionGraph analyze(NinjaFile ninjaFile, Path resolvedWorkDir) {
     System.err.println("Analyzing...");
     Instant start = Instant.now();
     try {
@@ -116,7 +128,9 @@ public class BuildCommand implements Callable<Integer> {
                             if (generatingAction != null) {
                               actionGraph.putEdge(action, generatingAction);
                             } else {
-                              if (!Files.exists(input)) {
+                              Path resolved =
+                                  resolvedWorkDir != null ? resolvedWorkDir.resolve(input) : input;
+                              if (!Files.exists(resolved)) {
                                 throw new IllegalArgumentException(
                                     "Build target for '" + input + "' not found.");
                               }

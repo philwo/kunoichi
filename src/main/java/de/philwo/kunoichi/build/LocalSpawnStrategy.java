@@ -28,9 +28,18 @@ public class LocalSpawnStrategy {
 
   private final Set<Path> createdDirectories = Collections.synchronizedSet(new HashSet<>());
   private boolean verbose;
+  private Path workDir;
 
   public void setVerbose(boolean verbose) {
     this.verbose = verbose;
+  }
+
+  public void setWorkDir(Path workDir) {
+    this.workDir = workDir;
+  }
+
+  private Path resolve(Path path) {
+    return workDir != null ? workDir.resolve(path) : path;
   }
 
   public void spawn(Action action) {
@@ -44,12 +53,12 @@ public class LocalSpawnStrategy {
     try {
       try {
         if (action.hasRspFile()) {
-          Files.writeString(action.rspFile(), action.rspFileContent());
+          Files.writeString(resolve(action.rspFile()), action.rspFileContent());
         }
         runCommand(command);
       } finally {
         if (action.hasRspFile()) {
-          Files.delete(action.rspFile());
+          Files.delete(resolve(action.rspFile()));
         }
       }
     } catch (IOException e) {
@@ -61,6 +70,9 @@ public class LocalSpawnStrategy {
   private void runCommand(String command) throws IOException {
     ProcessBuilder pb = new ProcessBuilder();
     pb.inheritIO();
+    if (workDir != null) {
+      pb.directory(workDir.toFile());
+    }
     pb.command("/bin/sh", "-c", command);
     int exitCode;
     try {
@@ -76,7 +88,7 @@ public class LocalSpawnStrategy {
 
   private void ensureFilesExist(Stream<Path> target, String errorMsg) {
     target
-        .filter(Files::notExists)
+        .filter(path -> Files.notExists(resolve(path)))
         .findAny()
         .ifPresent(
             path -> {
@@ -93,7 +105,7 @@ public class LocalSpawnStrategy {
         .forEach(
             path -> {
               try {
-                Files.createDirectories(path);
+                Files.createDirectories(resolve(path));
               } catch (IOException e) {
                 throw new CommandFailedException("Failed to create directory: " + path, e);
               }
