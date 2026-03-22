@@ -72,6 +72,11 @@ public class BuildCommand implements Callable<Integer> {
   private String debugMode;
 
   @Option(
+      names = {"-k"},
+      description = "keep going until N jobs fail (0 means infinity) [default: 1]")
+  private int keepGoing = 1;
+
+  @Option(
       names = {"--quiet"},
       description = "don't show progress status")
   private boolean quiet = false;
@@ -110,7 +115,9 @@ public class BuildCommand implements Callable<Integer> {
     }
     if (!noBuild) {
       spawnStrategy.setTotalActions(countReachableActions(actionGraph));
-      execute(actionGraph);
+      if (!execute(actionGraph)) {
+        return 1;
+      }
     }
     return 0;
   }
@@ -175,9 +182,11 @@ public class BuildCommand implements Callable<Integer> {
     }
   }
 
-  private void execute(ActionGraph buildGraph) throws ExecutionException, InterruptedException {
+  private boolean execute(ActionGraph buildGraph) throws InterruptedException {
     Instant start = Instant.now();
     System.err.println("Executing...");
+    java.util.concurrent.atomic.AtomicInteger failureCount =
+        new java.util.concurrent.atomic.AtomicInteger();
     ExecutorService executor = Executors.newFixedThreadPool(jobs);
     try {
       HashMap<Action, CompletableFuture<Void>> futures = new HashMap<>();
@@ -187,14 +196,22 @@ public class BuildCommand implements Callable<Integer> {
               targetsToBuild.stream()
                   .map(buildGraph::getGeneratingAction)
                   .peek(Preconditions::checkNotNull)
-                  .map(target -> visitAsync(target, buildGraph, futures, temporaryMarks, executor))
+                  .map(
+                      target ->
+                          visitAsync(
+                              target, buildGraph, futures, temporaryMarks, executor, failureCount))
                   .toArray(CompletableFuture[]::new));
-      result.get();
+      try {
+        result.get();
+      } catch (ExecutionException e) {
+        // Failures are counted; don't propagate.
+      }
     } finally {
       executor.shutdown();
       long timeElapsed = Duration.between(start, Instant.now()).toMillis();
       System.err.println("Execution took " + timeElapsed + "ms.");
     }
+    return failureCount.get() == 0;
   }
 
   private CompletableFuture<Void> visitAsync(
@@ -202,7 +219,8 @@ public class BuildCommand implements Callable<Integer> {
       ActionGraph actionGraph,
       HashMap<Action, CompletableFuture<Void>> futures,
       HashSet<Action> temporaryMarks,
-      ExecutorService executor) {
+      ExecutorService executor,
+      java.util.concurrent.atomic.AtomicInteger failureCount) {
     CompletableFuture<Void> future = futures.get(action);
     if (future != null) {
       return future;
@@ -215,9 +233,27 @@ public class BuildCommand implements Callable<Integer> {
                 actionGraph.getDependencies(action).stream()
                     .map(
                         predecessor ->
-                            visitAsync(predecessor, actionGraph, futures, temporaryMarks, executor))
+                            visitAsync(
+                                predecessor,
+                                actionGraph,
+                                futures,
+                                temporaryMarks,
+                                executor,
+                                failureCount))
                     .toArray(CompletableFuture[]::new))
-            .thenRunAsync(() -> spawnStrategy.spawn(action), executor);
+            .thenRunAsync(
+                () -> {
+                  if (keepGoing > 0 && failureCount.get() >= keepGoing) {
+                    throw new RuntimeException("Build cancelled due to prior failures");
+                  }
+                  try {
+                    spawnStrategy.spawn(action);
+                  } catch (RuntimeException e) {
+                    failureCount.incrementAndGet();
+                    throw e;
+                  }
+                },
+                executor);
     temporaryMarks.remove(action);
     futures.put(action, future);
     return future;
