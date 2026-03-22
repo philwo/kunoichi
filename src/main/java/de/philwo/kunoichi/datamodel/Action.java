@@ -139,6 +139,18 @@ public class Action {
     return env.evaluate(rule.rspFileContent());
   }
 
+  public boolean hasDepFile() {
+    return !rule.depFile().isEmpty();
+  }
+
+  public Path depFile() {
+    return Path.of(env.evaluate(rule.depFile()));
+  }
+
+  public Rule.Deps deps() {
+    return rule.deps();
+  }
+
   public Rule rule() {
     return rule;
   }

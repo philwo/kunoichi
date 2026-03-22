@@ -53,16 +53,13 @@ class RuleTest {
   }
 
   @Test
-  void testDeps() throws IOException {
-    //    assertThat(builder.build().deps()).isEqualTo(Deps.NONE);
-    //    builder.deps(FormatString.fromPlainText("gcc"));
-    //    assertThat(builder.build().deps()).isEqualTo(Deps.GCC);
-    //    builder.deps(FormatString.fromPlainText("msvc"));
-    //    assertThat(builder.build().deps()).isEqualTo(Deps.MSVC);
-    //    assertThrows(
-    //        IllegalArgumentException.class, () ->
-    // builder.deps(FormatString.fromPlainText("foo")));
-    //    assertThrows(NullPointerException.class, () -> builder.deps(null));
+  void testDeps() {
+    assertEquals(Rule.Deps.NONE, builder.build().deps());
+    builder.deps(Rule.Deps.GCC);
+    assertEquals(Rule.Deps.GCC, builder.build().deps());
+    builder.deps(Rule.Deps.MSVC);
+    assertEquals(Rule.Deps.MSVC, builder.build().deps());
+    assertThrows(NullPointerException.class, () -> builder.deps(null));
   }
 
   @Test

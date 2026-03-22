@@ -16,6 +16,7 @@ package de.philwo.kunoichi.build;
 
 import de.philwo.kunoichi.datamodel.Action;
 import de.philwo.kunoichi.datamodel.Rule;
+import de.philwo.kunoichi.ninja.DepfileParser;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,6 +34,8 @@ public class LocalSpawnStrategy {
   private boolean verbose;
   private boolean quiet;
   private boolean keepRsp;
+  private boolean keepDepfile;
+  private DepsLog depsLog;
   private Path workDir;
 
   public void setVerbose(boolean verbose) {
@@ -49,6 +52,14 @@ public class LocalSpawnStrategy {
 
   public void setKeepRsp(boolean keepRsp) {
     this.keepRsp = keepRsp;
+  }
+
+  public void setKeepDepfile(boolean keepDepfile) {
+    this.keepDepfile = keepDepfile;
+  }
+
+  public void setDepsLog(DepsLog depsLog) {
+    this.depsLog = depsLog;
   }
 
   public void setWorkDir(Path workDir) {
@@ -79,10 +90,38 @@ public class LocalSpawnStrategy {
       if (action.hasRspFile() && !keepRsp) {
         Files.delete(resolve(action.rspFile()));
       }
+      processDepfile(action);
     } catch (IOException e) {
       throw new CommandFailedException("I/O error during command execution: " + e.getMessage(), e);
     }
     ensureFilesExist(action.outputs(), "Command did not produce expected output");
+  }
+
+  /**
+   * After a successful build, if the rule declares a depfile, parse it and record discovered
+   * dependencies. With {@code deps = gcc}, the depfile is consumed (deleted) unless {@code -d
+   * keepdepfile} is set. Without {@code deps}, the depfile is left on disk.
+   */
+  private void processDepfile(Action action) throws IOException {
+    if (!action.hasDepFile()) {
+      return;
+    }
+    Path depfilePath = resolve(action.depFile());
+    if (Files.notExists(depfilePath)) {
+      System.err.println("ninja: warning: depfile '%s' not found".formatted(action.depFile()));
+      return;
+    }
+    String content = Files.readString(depfilePath);
+    DepfileParser.Depfile depfile = DepfileParser.parse(content);
+    if (depsLog != null) {
+      Path output = action.outputs().findFirst().orElse(null);
+      if (output != null) {
+        depsLog.record(output, depfile.deps());
+      }
+    }
+    if (action.deps() == Rule.Deps.GCC && !keepDepfile) {
+      Files.delete(depfilePath);
+    }
   }
 
   private void runCommand(String command) throws IOException {

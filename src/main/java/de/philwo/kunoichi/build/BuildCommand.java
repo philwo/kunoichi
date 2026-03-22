@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -69,7 +70,7 @@ public class BuildCommand implements Callable<Integer> {
   @Option(
       names = {"-d"},
       description = "enable debugging (use '-d list' to list modes)")
-  private String debugMode;
+  private List<String> debugModes;
 
   @Option(
       names = {"-k"},
@@ -119,14 +120,18 @@ public class BuildCommand implements Callable<Integer> {
       System.err.println("  -j N           run N jobs in parallel [default derived from CPUs]");
       System.err.println("  -k N           keep going until N jobs fail (0 means infinity)");
       System.err.println("  -n             dry run (don't run commands)");
-      System.err.println("  -d MODE        enable debugging (keeprsp)");
+      System.err.println("  -d MODE        enable debugging (keepdepfile, keeprsp)");
       System.err.println("  -h             show this help message");
       return 1;
     }
     spawnStrategy.setVerbose(verbose);
     spawnStrategy.setQuiet(quiet);
-    if ("keeprsp".equals(debugMode)) {
+    Set<String> debugFlags = debugModes != null ? new HashSet<>(debugModes) : Set.of();
+    if (debugFlags.contains("keeprsp")) {
       spawnStrategy.setKeepRsp(true);
+    }
+    if (debugFlags.contains("keepdepfile")) {
+      spawnStrategy.setKeepDepfile(true);
     }
     Path resolvedWorkDir = workDir != null ? workDir.toAbsolutePath() : null;
     if (resolvedWorkDir != null) {
@@ -149,9 +154,16 @@ public class BuildCommand implements Callable<Integer> {
       return 0;
     }
     if (!noBuild) {
+      Path depsLogDir = resolvedWorkDir != null ? resolvedWorkDir : Path.of("");
+      Path depsLogFile = depsLogDir.resolve(".ninja_deps");
+      DepsLog depsLog = DepsLog.load(depsLogFile);
+      spawnStrategy.setDepsLog(depsLog);
       spawnStrategy.setTotalActions(countReachableActions(actionGraph));
       if (!execute(actionGraph)) {
         return 1;
+      }
+      if (!depsLog.isEmpty()) {
+        depsLog.save(depsLogFile);
       }
     }
     return 0;

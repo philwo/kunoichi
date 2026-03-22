@@ -44,3 +44,10 @@ java_junit5_test(
     runtime_deps = [":ninja"],
     test_class = "de.philwo.kunoichi.ninja.PoolParserTest",
 )
+
+java_junit5_test(
+    name = "DepfileParserTest",
+    size = "small",
+    runtime_deps = [":ninja"],
+    test_class = "de.philwo.kunoichi.ninja.DepfileParserTest",
+)
