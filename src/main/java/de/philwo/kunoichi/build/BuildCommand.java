@@ -106,6 +106,7 @@ public class BuildCommand implements Callable<Integer> {
     Path resolvedBuildFile =
         resolvedWorkDir != null ? resolvedWorkDir.resolve(buildFile) : buildFile;
     NinjaFile ninjaFile = load(resolvedBuildFile);
+    checkRequiredVersion(ninjaFile);
     if (targetsToBuild == null || targetsToBuild.isEmpty()) {
       targetsToBuild = ninjaFile.defaultTargets().items();
     }
@@ -121,6 +122,33 @@ public class BuildCommand implements Callable<Integer> {
       spawnStrategy.setTotalActions(countReachableActions(actionGraph));
       if (!execute(actionGraph)) {
         return 1;
+      }
+    }
+    return 0;
+  }
+
+  private static final String NINJA_COMPAT_VERSION = "1.12";
+
+  private void checkRequiredVersion(NinjaFile ninjaFile) {
+    String required = ninjaFile.env().get("ninja_required_version");
+    if (required.isEmpty()) {
+      return;
+    }
+    if (compareVersions(required, NINJA_COMPAT_VERSION) > 0) {
+      throw new IllegalArgumentException(
+          "ninja version (" + NINJA_COMPAT_VERSION + ") incompatible with " + required);
+    }
+  }
+
+  private static int compareVersions(String a, String b) {
+    String[] aParts = a.split("\\.");
+    String[] bParts = b.split("\\.");
+    int len = Math.max(aParts.length, bParts.length);
+    for (int i = 0; i < len; i++) {
+      int aVal = i < aParts.length ? Integer.parseInt(aParts[i]) : 0;
+      int bVal = i < bParts.length ? Integer.parseInt(bParts[i]) : 0;
+      if (aVal != bVal) {
+        return Integer.compare(aVal, bVal);
       }
     }
     return 0;
