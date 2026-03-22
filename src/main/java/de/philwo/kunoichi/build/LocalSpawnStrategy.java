@@ -35,7 +35,6 @@ public class LocalSpawnStrategy {
     if (action.rule() == Rule.PHONY_RULE) {
       return;
     }
-    ensureFilesExist(action.inputs(), "Input file missing");
     ensureOutputDirectoriesExist(action);
     try {
       try {
