@@ -113,6 +113,10 @@ public class BuildCommand implements Callable<Integer> {
     if (targetsToBuild.isEmpty()) {
       targetsToBuild = actionGraph.getImplicitDefaultOutputs();
     }
+    if (targetsToBuild.isEmpty()) {
+      System.out.println("ninja: no work to do.");
+      return 0;
+    }
     if (!noBuild) {
       spawnStrategy.setTotalActions(countReachableActions(actionGraph));
       if (!execute(actionGraph)) {
