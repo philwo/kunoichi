@@ -30,7 +30,8 @@ public class LocalSpawnStrategy {
 
   public void spawn(Action action) {
     String command = action.command();
-    System.err.println("[" + action.mnemonic() + "]: " + command);
+    String description = action.description();
+    System.out.println(description.isEmpty() ? command : description);
     if (action.rule() == Rule.PHONY_RULE) {
       return;
     }

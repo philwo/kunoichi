@@ -86,6 +86,11 @@ public class Action {
     return env.evaluate(rule.command());
   }
 
+  /** The human-readable description, or empty if none is set. */
+  public String description() {
+    return env.evaluate(rule.description());
+  }
+
   /**
    * Outputs are the files that are created by this action.
    *
