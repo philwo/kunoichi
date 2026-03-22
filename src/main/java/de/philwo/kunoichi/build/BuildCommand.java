@@ -67,6 +67,11 @@ public class BuildCommand implements Callable<Integer> {
   private boolean verbose = false;
 
   @Option(
+      names = {"-d"},
+      description = "enable debugging (use '-d list' to list modes)")
+  private String debugMode;
+
+  @Option(
       names = {"-n", "--nobuild"},
       description = "skip execution phase")
   private boolean noBuild = false;
@@ -79,6 +84,9 @@ public class BuildCommand implements Callable<Integer> {
   @Override
   public Integer call() throws Exception {
     spawnStrategy.setVerbose(verbose);
+    if ("keeprsp".equals(debugMode)) {
+      spawnStrategy.setKeepRsp(true);
+    }
     Path resolvedWorkDir = workDir != null ? workDir.toAbsolutePath() : null;
     if (resolvedWorkDir != null) {
       System.err.println("ninja: Entering directory `" + workDir + "'");

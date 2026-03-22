@@ -28,10 +28,15 @@ public class LocalSpawnStrategy {
 
   private final Set<Path> createdDirectories = Collections.synchronizedSet(new HashSet<>());
   private boolean verbose;
+  private boolean keepRsp;
   private Path workDir;
 
   public void setVerbose(boolean verbose) {
     this.verbose = verbose;
+  }
+
+  public void setKeepRsp(boolean keepRsp) {
+    this.keepRsp = keepRsp;
   }
 
   public void setWorkDir(Path workDir) {
@@ -57,7 +62,7 @@ public class LocalSpawnStrategy {
         }
         runCommand(command);
       } finally {
-        if (action.hasRspFile()) {
+        if (action.hasRspFile() && !keepRsp) {
           Files.delete(resolve(action.rspFile()));
         }
       }
