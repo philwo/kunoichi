@@ -82,6 +82,16 @@ public class BuildCommand implements Callable<Integer> {
   private boolean quiet = false;
 
   @Option(
+      names = {"--version"},
+      description = "print ninja version")
+  private boolean printVersion = false;
+
+  @Option(
+      names = {"-h"},
+      description = "show this help message")
+  private boolean showHelp = false;
+
+  @Option(
       names = {"-n", "--nobuild"},
       description = "skip execution phase")
   private boolean noBuild = false;
@@ -93,6 +103,26 @@ public class BuildCommand implements Callable<Integer> {
 
   @Override
   public Integer call() throws Exception {
+    if (printVersion) {
+      System.out.println(NINJA_COMPAT_VERSION);
+      return 0;
+    }
+    if (showHelp) {
+      System.err.println("usage: ninja [options] [targets...]");
+      System.err.println();
+      System.err.println("options:");
+      System.err.println("  --version      print ninja version");
+      System.err.println("  -v, --verbose  show all command lines while building");
+      System.err.println("  --quiet        don't show progress status");
+      System.err.println("  -C DIR         change to DIR before doing anything else");
+      System.err.println("  -f FILE        specify input build file [default=build.ninja]");
+      System.err.println("  -j N           run N jobs in parallel [default derived from CPUs]");
+      System.err.println("  -k N           keep going until N jobs fail (0 means infinity)");
+      System.err.println("  -n             dry run (don't run commands)");
+      System.err.println("  -d MODE        enable debugging (keeprsp)");
+      System.err.println("  -h             show this help message");
+      return 1;
+    }
     spawnStrategy.setVerbose(verbose);
     spawnStrategy.setQuiet(quiet);
     if ("keeprsp".equals(debugMode)) {
