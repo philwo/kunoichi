@@ -72,15 +72,12 @@ public class LocalSpawnStrategy {
     }
     ensureOutputDirectoriesExist(action);
     try {
-      try {
-        if (action.hasRspFile()) {
-          Files.writeString(resolve(action.rspFile()), action.rspFileContent());
-        }
-        runCommand(command);
-      } finally {
-        if (action.hasRspFile() && !keepRsp) {
-          Files.delete(resolve(action.rspFile()));
-        }
+      if (action.hasRspFile()) {
+        Files.writeString(resolve(action.rspFile()), action.rspFileContent());
+      }
+      runCommand(command);
+      if (action.hasRspFile() && !keepRsp) {
+        Files.delete(resolve(action.rspFile()));
       }
     } catch (IOException e) {
       throw new CommandFailedException("I/O error during command execution: " + e.getMessage(), e);
