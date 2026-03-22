@@ -52,6 +52,11 @@ public class BuildCommand implements Callable<Integer> {
   private int jobs = Runtime.getRuntime().availableProcessors();
 
   @Option(
+      names = {"-f"},
+      description = "specify input build file [default: build.ninja]")
+  private Path buildFile = Path.of("build.ninja");
+
+  @Option(
       names = {"-n", "--nobuild"},
       description = "skip execution phase")
   private boolean noBuild = false;
@@ -81,7 +86,7 @@ public class BuildCommand implements Callable<Integer> {
     Instant start = Instant.now();
     System.err.println("Loading...");
     try {
-      return NinjaFile.parse(Path.of("build.ninja"));
+      return NinjaFile.parse(buildFile);
     } finally {
       long timeElapsed = Duration.between(start, Instant.now()).toMillis();
       System.err.println("Parsing took " + timeElapsed + "ms.");
