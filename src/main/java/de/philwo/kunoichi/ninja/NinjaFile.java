@@ -143,7 +143,7 @@ public final class NinjaFile {
       String filename = lexer.readPath().evaluate(ninjaFile.env());
       Path resolvedPath = filePath.resolveSibling(filename).normalize();
       if (!ninjaFile.activeIncludes.add(resolvedPath)) {
-        throw new NinjaParserException("Circular include detected: " + resolvedPath);
+        throw new NinjaParserException("include cycle: " + resolvedPath);
       }
       try (NinjaFileParser parser = ninjaFile.new NinjaFileParser(resolvedPath)) {
         parser.parse();

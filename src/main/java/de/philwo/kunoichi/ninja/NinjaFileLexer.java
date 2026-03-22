@@ -183,6 +183,9 @@ class NinjaFileLexer implements AutoCloseable {
             }
             default -> {
               if (!validVariableNameChar((char) c)) {
+                if (c == '\t') {
+                  throw new NinjaParserException("tabs are not allowed, use spaces");
+                }
                 throw new NinjaParserException(
                     "Invalid character while parsing token: " + (char) c);
               }

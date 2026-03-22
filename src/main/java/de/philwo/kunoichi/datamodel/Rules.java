@@ -38,7 +38,7 @@ public final class Rules {
       if (parent != null) {
         return parent.get(name);
       }
-      throw new IllegalArgumentException("Unknown rule: ${" + name + "}");
+      throw new IllegalArgumentException("unknown build rule '" + name + "'");
     }
     return rule;
   }

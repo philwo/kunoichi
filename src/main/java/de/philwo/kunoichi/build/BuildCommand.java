@@ -151,7 +151,7 @@ public class BuildCommand implements Callable<Integer> {
       return future;
     }
     if (!temporaryMarks.add(action)) {
-      throw new IllegalArgumentException("Cycle detected in build graph.");
+      throw new IllegalArgumentException("dependency cycle");
     }
     future =
         CompletableFuture.allOf(
