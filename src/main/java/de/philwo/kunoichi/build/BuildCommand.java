@@ -72,6 +72,11 @@ public class BuildCommand implements Callable<Integer> {
   private String debugMode;
 
   @Option(
+      names = {"--quiet"},
+      description = "don't show progress status")
+  private boolean quiet = false;
+
+  @Option(
       names = {"-n", "--nobuild"},
       description = "skip execution phase")
   private boolean noBuild = false;
@@ -84,6 +89,7 @@ public class BuildCommand implements Callable<Integer> {
   @Override
   public Integer call() throws Exception {
     spawnStrategy.setVerbose(verbose);
+    spawnStrategy.setQuiet(quiet);
     if ("keeprsp".equals(debugMode)) {
       spawnStrategy.setKeepRsp(true);
     }
@@ -103,6 +109,7 @@ public class BuildCommand implements Callable<Integer> {
       targetsToBuild = actionGraph.getImplicitDefaultOutputs();
     }
     if (!noBuild) {
+      spawnStrategy.setTotalActions(countReachableActions(actionGraph));
       execute(actionGraph);
     }
     return 0;
@@ -148,6 +155,23 @@ public class BuildCommand implements Callable<Integer> {
     } finally {
       long timeElapsed = Duration.between(start, Instant.now()).toMillis();
       System.err.println("Building the graph took " + timeElapsed + "ms.");
+    }
+  }
+
+  private int countReachableActions(ActionGraph graph) {
+    HashSet<Action> visited = new HashSet<>();
+    for (Path target : targetsToBuild) {
+      countVisit(graph.getGeneratingAction(target), graph, visited);
+    }
+    return visited.size();
+  }
+
+  private void countVisit(Action action, ActionGraph graph, HashSet<Action> visited) {
+    if (action == null || !visited.add(action)) {
+      return;
+    }
+    for (Action dep : graph.getDependencies(action)) {
+      countVisit(dep, graph, visited);
     }
   }
 

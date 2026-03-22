@@ -27,12 +27,24 @@ import java.util.stream.Stream;
 public class LocalSpawnStrategy {
 
   private final Set<Path> createdDirectories = Collections.synchronizedSet(new HashSet<>());
+  private final java.util.concurrent.atomic.AtomicInteger actionCounter =
+      new java.util.concurrent.atomic.AtomicInteger();
+  private int totalActions;
   private boolean verbose;
+  private boolean quiet;
   private boolean keepRsp;
   private Path workDir;
 
   public void setVerbose(boolean verbose) {
     this.verbose = verbose;
+  }
+
+  public void setQuiet(boolean quiet) {
+    this.quiet = quiet;
+  }
+
+  public void setTotalActions(int totalActions) {
+    this.totalActions = totalActions;
   }
 
   public void setKeepRsp(boolean keepRsp) {
@@ -50,7 +62,11 @@ public class LocalSpawnStrategy {
   public void spawn(Action action) {
     String command = action.command();
     String description = action.description();
-    System.out.println((verbose || description.isEmpty()) ? command : description);
+    if (!quiet) {
+      int current = actionCounter.incrementAndGet();
+      String label = (verbose || description.isEmpty()) ? command : description;
+      System.out.println("[" + current + "/" + totalActions + "] " + label);
+    }
     if (action.rule() == Rule.PHONY_RULE) {
       return;
     }
