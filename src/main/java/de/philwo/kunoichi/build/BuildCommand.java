@@ -68,6 +68,9 @@ public class BuildCommand implements Callable<Integer> {
       targetsToBuild = ninjaFile.defaultTargets().items();
     }
     ActionGraph actionGraph = analyze(ninjaFile);
+    if (targetsToBuild.isEmpty()) {
+      targetsToBuild = actionGraph.getImplicitDefaultOutputs();
+    }
     if (!noBuild) {
       execute(actionGraph);
     }
