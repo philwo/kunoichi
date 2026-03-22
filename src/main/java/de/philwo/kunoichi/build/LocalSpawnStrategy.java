@@ -27,11 +27,16 @@ import java.util.stream.Stream;
 public class LocalSpawnStrategy {
 
   private final Set<Path> createdDirectories = Collections.synchronizedSet(new HashSet<>());
+  private boolean verbose;
+
+  public void setVerbose(boolean verbose) {
+    this.verbose = verbose;
+  }
 
   public void spawn(Action action) {
     String command = action.command();
     String description = action.description();
-    System.out.println(description.isEmpty() ? command : description);
+    System.out.println((verbose || description.isEmpty()) ? command : description);
     if (action.rule() == Rule.PHONY_RULE) {
       return;
     }

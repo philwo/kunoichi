@@ -57,6 +57,11 @@ public class BuildCommand implements Callable<Integer> {
   private Path buildFile = Path.of("build.ninja");
 
   @Option(
+      names = {"-v", "--verbose"},
+      description = "show all command lines while building")
+  private boolean verbose = false;
+
+  @Option(
       names = {"-n", "--nobuild"},
       description = "skip execution phase")
   private boolean noBuild = false;
@@ -68,6 +73,7 @@ public class BuildCommand implements Callable<Integer> {
 
   @Override
   public Integer call() throws Exception {
+    spawnStrategy.setVerbose(verbose);
     NinjaFile ninjaFile = load();
     if (targetsToBuild == null || targetsToBuild.isEmpty()) {
       targetsToBuild = ninjaFile.defaultTargets().items();
