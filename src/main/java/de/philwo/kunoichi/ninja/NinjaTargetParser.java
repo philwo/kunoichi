@@ -143,6 +143,7 @@ class NinjaTargetParser {
                         " "))); // TODO (philwo): This is not correct. We need to escape spaces in
                                 // paths.
     env.put("rspfile", () -> Paths.get(env.evaluate(rule.rspFile())).normalize().toString());
+    env.put("depfile", () -> Paths.get(env.evaluate(rule.depFile())).normalize().toString());
 
     return new Action(
         rule, env, explicitOuts, implicitOuts, explicitIns, implicitIns, orderOnlyIns, validations);

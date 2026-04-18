@@ -1,0 +1,25 @@
+load("@contrib_rules_jvm//java:defs.bzl", "java_junit5_test")
+load("@rules_java//java:defs.bzl", "java_library")
+
+java_library(
+    name = "build",
+    srcs = glob(["**/*.java"]),
+    deps = [
+        "//src/main/java/de/philwo/kunoichi",
+        "//third_party:junit5",
+    ],
+)
+
+java_junit5_test(
+    name = "BuildLogTest",
+    size = "small",
+    runtime_deps = [":build"],
+    test_class = "de.philwo.kunoichi.build.BuildLogTest",
+)
+
+java_junit5_test(
+    name = "DirtyCheckerTest",
+    size = "small",
+    runtime_deps = [":build"],
+    test_class = "de.philwo.kunoichi.build.DirtyCheckerTest",
+)

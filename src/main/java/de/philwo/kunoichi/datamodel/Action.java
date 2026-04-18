@@ -154,4 +154,24 @@ public class Action {
   public Rule rule() {
     return rule;
   }
+
+  public List<Path> explicitOutputs() {
+    return explicitOutputs;
+  }
+
+  public List<Path> implicitOutputs() {
+    return implicitOutputs;
+  }
+
+  public List<Path> explicitInputs() {
+    return explicitInputs;
+  }
+
+  public List<Path> implicitInputs() {
+    return implicitInputs;
+  }
+
+  public List<Path> orderOnlyInputs() {
+    return orderOnlyInputs;
+  }
 }

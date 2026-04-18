@@ -16,6 +16,7 @@ package de.philwo.kunoichi.build;
 
 import de.philwo.kunoichi.datamodel.Action;
 import de.philwo.kunoichi.datamodel.ActionGraph;
+import de.philwo.kunoichi.datamodel.Rule;
 import de.philwo.kunoichi.ninja.NinjaFile;
 import de.philwo.kunoichi.utils.Preconditions;
 import java.io.IOException;
@@ -153,17 +154,29 @@ public class BuildCommand implements Callable<Integer> {
       System.out.println("ninja: no work to do.");
       return 0;
     }
+    // Load build state for incremental builds.
+    Path logDir = resolvedWorkDir != null ? resolvedWorkDir : Path.of("");
+    Path buildLogFile = logDir.resolve(".ninja_log");
+    Path depsLogFile = logDir.resolve(".ninja_deps");
+    BuildLog buildLog = BuildLog.load(buildLogFile);
+    DepsLog depsLog = DepsLog.load(depsLogFile);
+    // Pre-scan: determine which actions need re-execution.
+    DirtyChecker dirtyChecker = new DirtyChecker(buildLog, depsLog, resolvedWorkDir);
+    Set<Action> dirtyActions = markDirtyActions(actionGraph, dirtyChecker);
+    if (dirtyActions.isEmpty()) {
+      System.out.println("ninja: no work to do.");
+      return 0;
+    }
     if (!noBuild) {
-      Path depsLogDir = resolvedWorkDir != null ? resolvedWorkDir : Path.of("");
-      Path depsLogFile = depsLogDir.resolve(".ninja_deps");
-      DepsLog depsLog = DepsLog.load(depsLogFile);
       spawnStrategy.setDepsLog(depsLog);
-      spawnStrategy.setTotalActions(countReachableActions(actionGraph));
-      if (!execute(actionGraph)) {
-        return 1;
-      }
+      spawnStrategy.setTotalActions(dirtyActions.size());
+      boolean success = execute(actionGraph, dirtyActions, buildLog, resolvedWorkDir);
+      buildLog.save(buildLogFile);
       if (!depsLog.isEmpty()) {
         depsLog.save(depsLogFile);
+      }
+      if (!success) {
+        return 1;
       }
     }
     return 0;
@@ -239,24 +252,54 @@ public class BuildCommand implements Callable<Integer> {
     }
   }
 
-  private int countReachableActions(ActionGraph graph) {
-    HashSet<Action> visited = new HashSet<>();
+  /**
+   * Pre-scan: walk the reachable action graph in post-order and mark actions as dirty. An action is
+   * dirty if any non-order-only dependency is dirty (transitive dirtiness), or if the action's own
+   * state has changed (detected by {@link DirtyChecker}).
+   */
+  private Set<Action> markDirtyActions(ActionGraph graph, DirtyChecker dirtyChecker) {
+    Set<Action> dirty = new HashSet<>();
+    Set<Action> visited = new HashSet<>();
     for (Path target : targetsToBuild) {
-      countVisit(graph.getGeneratingAction(target), graph, visited);
+      Action action = graph.getGeneratingAction(target);
+      if (action != null) {
+        markDirty(action, graph, dirtyChecker, dirty, visited);
+      }
     }
-    return visited.size();
+    return dirty;
   }
 
-  private void countVisit(Action action, ActionGraph graph, HashSet<Action> visited) {
-    if (action == null || !visited.add(action)) {
-      return;
+  private boolean markDirty(
+      Action action,
+      ActionGraph graph,
+      DirtyChecker dirtyChecker,
+      Set<Action> dirty,
+      Set<Action> visited) {
+    if (!visited.add(action)) {
+      return dirty.contains(action);
     }
+    // Process dependencies first (post-order).
+    boolean anyNonOrderOnlyDepDirty = false;
+    Set<Path> orderOnlyInputs = new HashSet<>(action.orderOnlyInputs());
     for (Action dep : graph.getDependencies(action)) {
-      countVisit(dep, graph, visited);
+      if (markDirty(dep, graph, dirtyChecker, dirty, visited)) {
+        // Only propagate dirtiness from non-order-only dependencies.
+        boolean isOrderOnly = dep.outputs().anyMatch(orderOnlyInputs::contains);
+        if (!isOrderOnly) {
+          anyNonOrderOnlyDepDirty = true;
+        }
+      }
     }
+    if (anyNonOrderOnlyDepDirty || dirtyChecker.check(action).isPresent()) {
+      dirty.add(action);
+      return true;
+    }
+    return false;
   }
 
-  private boolean execute(ActionGraph buildGraph) throws InterruptedException {
+  private boolean execute(
+      ActionGraph buildGraph, Set<Action> dirtyActions, BuildLog buildLog, Path resolvedWorkDir)
+      throws InterruptedException {
     Instant start = Instant.now();
     System.err.println("Executing...");
     java.util.concurrent.atomic.AtomicInteger failureCount =
@@ -273,7 +316,15 @@ public class BuildCommand implements Callable<Integer> {
                   .map(
                       target ->
                           visitAsync(
-                              target, buildGraph, futures, temporaryMarks, executor, failureCount))
+                              target,
+                              buildGraph,
+                              dirtyActions,
+                              buildLog,
+                              resolvedWorkDir,
+                              futures,
+                              temporaryMarks,
+                              executor,
+                              failureCount))
                   .toArray(CompletableFuture[]::new));
       try {
         result.get();
@@ -291,6 +342,9 @@ public class BuildCommand implements Callable<Integer> {
   private CompletableFuture<Void> visitAsync(
       Action action,
       ActionGraph actionGraph,
+      Set<Action> dirtyActions,
+      BuildLog buildLog,
+      Path resolvedWorkDir,
       HashMap<Action, CompletableFuture<Void>> futures,
       HashSet<Action> temporaryMarks,
       ExecutorService executor,
@@ -310,6 +364,9 @@ public class BuildCommand implements Callable<Integer> {
                             visitAsync(
                                 predecessor,
                                 actionGraph,
+                                dirtyActions,
+                                buildLog,
+                                resolvedWorkDir,
                                 futures,
                                 temporaryMarks,
                                 executor,
@@ -317,11 +374,16 @@ public class BuildCommand implements Callable<Integer> {
                     .toArray(CompletableFuture[]::new))
             .thenRunAsync(
                 () -> {
+                  if (!dirtyActions.contains(action)) {
+                    return;
+                  }
                   if (keepGoing > 0 && failureCount.get() >= keepGoing) {
                     throw new RuntimeException("Build cancelled due to prior failures");
                   }
                   try {
+                    long startTime = System.currentTimeMillis();
                     spawnStrategy.spawn(action);
+                    recordBuildLogEntries(action, buildLog, resolvedWorkDir, startTime);
                   } catch (RuntimeException e) {
                     failureCount.incrementAndGet();
                     throw e;
@@ -331,5 +393,23 @@ public class BuildCommand implements Callable<Integer> {
     temporaryMarks.remove(action);
     futures.put(action, future);
     return future;
+  }
+
+  private static void recordBuildLogEntries(
+      Action action, BuildLog buildLog, Path resolvedWorkDir, long startTime) {
+    if (action.rule() == Rule.PHONY_RULE) {
+      return;
+    }
+    long endTime = System.currentTimeMillis();
+    long cmdHash = BuildLog.hashCommand(action.command());
+    for (Path output : action.outputs().toList()) {
+      Path resolved = resolvedWorkDir != null ? resolvedWorkDir.resolve(output) : output;
+      try {
+        long mtime = Files.getLastModifiedTime(resolved).toMillis();
+        buildLog.record(new BuildLog.Entry(startTime, endTime, mtime, output, cmdHash));
+      } catch (IOException _) {
+        // Output should exist (ensureFilesExist checks), but be defensive.
+      }
+    }
   }
 }
